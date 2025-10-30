@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="ps">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>یو-ډانه — بشپړ آنلاین دوکان (Firebase)</title>
+  <style>
+    /* ساده سټایل — په عملي پروژه کې Tailwind یا فریمورک وکاروئ */
+    body{font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial;background:#f6f8fb;margin:0;color:#0b1220}
+    .wrap{max-width:1000px;margin:24px auto;padding:18px}
+    .card{background:#fff;padding:14px;border-radius:10px;box-shadow:0 6px 20px rgba(11,17,34,0.06);margin-bottom:12px}
+    header{display:flex;justify-content:space-between;align-items:center;gap:12px}
+    .brand{font-weight:800}
+    input,select,textarea{width:100%;padding:8px;border:1px solid #e6eef8;border-radius:8px;margin-top:6px}
+    button{padding:8px 12px;border-radius:8px;border:none;background:#0ea5e9;color:white;cursor:pointer}
+    .muted{color:#6b7280;font-size:13px}
+    .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
+    .thumb{height:140px;border-radius:8px;overflow:hidden;background:#eef2ff;display:flex;align-items:center;justify-content:center}
+    .row{display:flex;gap:8px;align-items:center}
+    .right{margin-left:auto}
+    .small{font-size:13px;color:#475569}
+    nav a{margin-right:10px;color:#475569;text-decoration:none}
+    .danger{background:#ef4444}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <div class="brand">یو-ډانه</div>
+        <div class="muted">آنلاین دوکان — د Firebase بیس نمونه</div>
+      </div>
+      <div id="authArea"></div>
+    </header>
+
+    <main>
+      <section class="card" id="authCard">
+        <h3>ورود / نوم لیکنه (Email)</h3>
+        <div class="row">
+          <input id="email" placeholder="برېښنالیک" />
+          <input id="password" type="password" placeholder="پټنوم" style="width:220px" />
+          <button id="signInBtn">Login</button>
+          <button id="signUpBtn" style="background:#10b981">Sign up</button>
+          <button id="signOutBtn" class="danger" style="display:none">Logout</button>
+        </div>
+        <div class="small muted" style="margin-top:8px">پاسورډ هېر شوی؟ <a href="#" id="resetLink">Reset</a></div>
+      </section>
+
+      <section class="card" id="uploader" style="display:none">
+        <h3>محصول خپور کړئ (Login اړین)</h3>
+        <input id="pTitle" placeholder="محصول سرلیک" />
+        <textarea id="pDesc" placeholder="لنډ شرح"></textarea>
+        <input id="pPrice" placeholder="بیه (AF)" />
+        <select id="pCat"><option value="coffee">Coffee</option><option value="cookies">Cookies</option><option value="mug">Mugs</option></select>
+        <div style="margin-top:8px">
+          <input type="file" id="pImage" accept="image/*" />
+        </div>
+        <div style="margin-top:8px"><button id="publishBtn">Publish Product</button></div>
+        <div id="uploadMsg" class="small muted" style="margin-top:8px"></div>
+      </section>
+
+      <section class="card">
+        <h3>محصولات</h3>
+        <div class="row" style="margin-bottom:8px">
+          <input id="searchQ" placeholder="محصول یا کټګورۍ لټون" />
+          <button id="searchBtn">Search</button>
+          <div class="right"><button id="refreshBtn">Refresh</button></div>
+        </div>
+        <div id="products" class="grid"></div>
+      </section>
+
+      <section class="card">
+        <h3>کارټ (Local / Guest)</h3>
+        <div id="cartArea" class="small muted">کارټ تش دی</div>
+        <div style="margin-top:8px"><button id="clearLocalCart">Clear Cart</button></div>
+      </section>
+
+      <section class="card">
+        <h3>بلاګ — نمونه</h3>
+        <div id="blogArea" class="small muted">(Static demo posts)</div>
+      </section>
+
+    </main>
+
+    <footer class="muted" style="margin-top:14px">© <span id="yr"></span> یو-ډانه — نمونه</footer>
+  </div>
+
+  <!-- Firebase v9 (modular) CDN -->
+  <script type="module">
+    // ========== IMPORTANT: Replace the firebaseConfig object below with your project's config
+    // Create a Firebase project: https://console.firebase.google.com/
+    // Enable: Authentication (Email/Password), Firestore, and Storage.
+
+    import { initializeApp } from 'https://www.gstatic.com/firebasejs/9.23.0/firebase-app.js';
+    import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, sendPasswordResetEmail, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/9.23.0/firebase-auth.js';
+    import { getFirestore, collection, addDoc, getDocs, query, where, orderBy, doc, getDoc, serverTimestamp } from 'https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore.js';
+    import { getStorage, ref as sref, uploadBytes, getDownloadURL } from 'https://www.gstatic.com/firebasejs/9.23.0/firebase-storage.js';
+
+    const firebaseConfig = {
+      apiKey: "REPLACE_ME",
+      authDomain: "REPLACE_ME.firebaseapp.com",
+      projectId: "REPLACE_ME",
+      storageBucket: "REPLACE_ME.appspot.com",
+      messagingSenderId: "REPLACE_ME",
+      appId: "REPLACE_ME"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const auth = getAuth(app);
+    const db = getFirestore(app);
+    const storage = getStorage(app);
+
+    // Elements
+    const emailEl = document.getElementById('email');
+    const passEl = document.getElementById('password');
+    const signInBtn = document.getElementById('signInBtn');
+    const signUpBtn = document.getElementById('signUpBtn');
+    const signOutBtn = document.getElementById('signOutBtn');
+    const resetLink = document.getElementById('resetLink');
+    const authArea = document.getElementById('authArea');
+    const uploader = document.getElementById('uploader');
+    const publishBtn = document.getElementById('publishBtn');
+    const pImage = document.getElementById('pImage');
+    const uploadMsg = document.getElementById('uploadMsg');
+    const productsDiv = document.getElementById('products');
+    const searchQ = document.getElementById('searchQ');
+    const searchBtn = document.getElementById('searchBtn');
+    const refreshBtn = document.getElementById('refreshBtn');
+    const cartArea = document.getElementById('cartArea');
+    const clearLocalCart = document.getElementById('clearLocalCart');
+
+    document.getElementById('yr').textContent = new Date().getFullYear();
+
+    // --------- Auth actions ---------
+    signUpBtn.addEventListener('click', async ()=>{
+      const email = emailEl.value.trim(); const pass = passEl.value;
+      if(!email||!pass) return alert('Email & password are required');
+      try{
+        const userCred = await createUserWithEmailAndPassword(auth, email, pass);
+        alert('Account created: ' + userCred.user.email);
+      }catch(err){ alert('Sign up error: '+err.message); }
+    });
+
+    signInBtn.addEventListener('click', async ()=>{
+      const email = emailEl.value.trim(); const pass = passEl.value;
+      if(!email||!pass) return alert('Email & password are required');
+      try{
+        await signInWithEmailAndPassword(auth, email, pass);
+      }catch(err){ alert('Sign in error: '+err.message); }
+    });
+
+    signOutBtn.addEventListener('click', async ()=>{ await signOut(auth); });
+
+    resetLink.addEventListener('click',(e)=>{ e.preventDefault(); const email = prompt('ستاسو برېښنالیک داخل کړئ'); if(email) sendPasswordResetEmail(auth,email).then(()=>alert('Reset email sent')).catch(e=>alert(e.message)); });
+
+    // auth state listener
+    onAuthStateChanged(auth, user=>{
+      if(user){
+        authArea.innerHTML = `<div class="small">${user.email}</div>`;
+        signOutBtn.style.display = 'inline-block'; uploader.style.display = 'block';
+      } else {
+        authArea.innerHTML = `<div class="small">Guest</div>`;
+        signOutBtn.style.display = 'none'; uploader.style.display = 'none';
+      }
+      updateLocalCartUI();
+    });
+
+    // --------- Publish product (uploads image -> storage, writes Firestore)
+    publishBtn.addEventListener('click', async ()=>{
+      const title = document.getElementById('pTitle').value.trim();
+      const desc = document.getElementById('pDesc').value.trim();
+      const price = parseInt(document.getElementById('pPrice').value || '0');
+      const cat = document.getElementById('pCat').value;
+      const file = pImage.files[0];
+      if(!title||!desc||!price||!file) return alert('ټولې برخې ډکې کړئ او عکس واچوئ');
+
+      uploadMsg.textContent = 'Uploading...';
+      try{
+        // create a storage ref under `products/{timestamp}_{name}`
+        const key = Date.now() + '_' + file.name.replace(/\s+/g,'_');
+        const stRef = sref(storage, 'products/' + key);
+        const snap = await uploadBytes(stRef, file);
+        const url = await getDownloadURL(stRef);
+        // save metadata to Firestore
+        await addDoc(collection(db,'products'),{
+          title, desc, price, cat, imageUrl: url, createdAt: serverTimestamp()
+        });
+        uploadMsg.textContent = 'Product published.';
+        document.getElementById('pTitle').value=''; document.getElementById('pDesc').value=''; document.getElementById('pPrice').value=''; pImage.value='';
+        loadProducts();
+      }catch(err){ uploadMsg.textContent = 'Upload failed: '+err.message; }
+    });
+
+    // --------- Load & render products from Firestore
+    async function loadProducts(q=''){
+      productsDiv.innerHTML = 'Loading...';
+      try{
+        const col = collection(db,'products');
+        // basic query: order by createdAt desc
+        const docs = await getDocs(query(col, orderBy('createdAt','desc')));
+        const arr = [];
+        docs.forEach(d=> arr.push({id:d.id,...d.data()}));
+        // simple client-side filter
+        const filtered = arr.filter(p=> !q || p.title.toLowerCase().includes(q.toLowerCase()) || (p.cat && p.cat.toLowerCase().includes(q.toLowerCase())));
+        if(filtered.length===0) productsDiv.innerHTML = '<div class="small muted">No products yet</div>';
+        else productsDiv.innerHTML = '';
+        filtered.forEach(p=>{
+          const node = document.createElement('div'); node.className='card';
+          node.innerHTML = `
+            <div style="display:flex;gap:12px">
+              <div style="width:160px"><div class="thumb"><img src="${p.imageUrl}" style="width:100%;height:100%;object-fit:cover"></div></div>
+              <div style="flex:1">
+                <div style="font-weight:700">${escapeHtml(p.title)}</div>
+                <div class="small">${escapeHtml(p.desc)}</div>
+                <div style="margin-top:6px" class="row"><div style="font-weight:800">${p.price} AF</div><div class="right"><button onclick='addToLocalCart("${p.id}", ${p.price}, "${escapeJs(p.title)}", "${p.imageUrl}")'>Add to cart</button></div></div>
+              </div>
+            </div>
+          `;
+          productsDiv.appendChild(node);
+        });
+      }catch(err){ productsDiv.innerHTML = 'Load error: '+err.message; }
+    }
+
+    // initial load
+    loadProducts();
+
+    searchBtn.addEventListener('click', ()=>{ loadProducts(searchQ.value.trim()); });
+    refreshBtn.addEventListener('click', ()=>{ searchQ.value=''; loadProducts(); });
+
+    // --------- Local cart (guest) simple implementation
+    const LOCAL_CART_KEY = 'udana_local_cart_v1';
+    function getLocalCart(){ return JSON.parse(localStorage.getItem(LOCAL_CART_KEY) || '{}'); }
+    function saveLocalCart(cart){ localStorage.setItem(LOCAL_CART_KEY, JSON.stringify(cart)); updateLocalCartUI(); }
+
+    function addToLocalCart(id, price, title, img){ const cart = getLocalCart(); cart[id] = cart[id] || {qty:0,price, title, img}; cart[id].qty++; saveLocalCart(cart); }
+    function clearLocalCart(){ localStorage.removeItem(LOCAL_CART_KEY); updateLocalCartUI(); }
+    clearLocalCartBtn = document.getElementById('clearLocalCart'); clearLocalCartBtn.addEventListener('click', clearLocalCart);
+
+    function updateLocalCartUI(){ const cart = getLocalCart(); const keys = Object.keys(cart); if(keys.length===0) { cartArea.textContent = 'Cart is empty'; return; } let html=''; let total=0; keys.forEach(k=>{ const it = cart[k]; html+= `${it.title} × ${it.qty} — ${it.price*it.qty} AF\n`; total += it.qty*it.price; }); cartArea.textContent = html + '\nTotal: ' + total + ' AF'; }
+
+    function addToLocalCartFromHandler(id,price,title,img){ addToLocalCart(id,price,title,img); alert('Added to cart'); }
+
+    // helper binding used in product rendering (exposed globally)
+    window.addToLocalCart = function(id, price, title, img){ addToLocalCart(id,price,title,img); };
+
+    // utility helpers
+    function escapeHtml(s){ return String(s||'').replace(/[&<>"']/g, function(m){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;','\'":"'}[m]||m; }); }
+    function escapeJs(s){ return String(s||'').replace(/"/g,'\"').replace(/\n/g,' '); }
+
+  </script>
+</body>
+</html>
